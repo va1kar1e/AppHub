@@ -1,0 +1,13 @@
+keystore.properties
+*.jks
+*.pem
+local.properties
+app/google-services.json
+build/
+.gradle/
+.kotlin/
+.DS_Store
+*.aab
+*.apk
+# ภาพหน้าจอจากเครื่องจริง มีไอคอนแจ้งเตือนของแอปอื่นบน status bar — ถ่ายใหม่หรือครอปก่อนค่อยเอาเข้า repo
+store/assets/phone-*.png
