@@ -24,3 +24,7 @@
 ไฟล์ที่ไม่เข้า repo: `keystore.properties`, `*.jks`, `*.pem`, `local.properties`, `app/google-services.json`
 
 เอกสาร store listing และนโยบายความเป็นส่วนตัวอยู่ใน `store/`
+
+## License
+
+MIT — ดูไฟล์ `LICENSE`
