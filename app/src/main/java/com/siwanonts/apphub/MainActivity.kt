@@ -117,7 +117,12 @@ private fun HubScreen(repo: AppRepository, sharedText: String?, onSharedHandled:
         runCatching {
             FirebaseAuth.getInstance().signInWithCredential(GoogleAuthProvider.getCredential(googleToken(), null)).await()
             repo.startSync(); signedIn = true
-        }.onFailure { snack.showSnackbar("ล็อกอินไม่สำเร็จ") }
+        }.onFailure {
+            // แสดงสาเหตุจริง (ชนิด exception + ข้อความ) เพื่อไล่ปัญหา เช่น SHA-1 ไม่ตรง, ไม่มีบัญชี Google, webClientId ผิด
+            android.util.Log.e("AppHub", "Google sign-in failed", it)
+            val detail = "${it::class.java.simpleName}: ${it.message ?: "-"}".take(160)
+            snack.showSnackbar("ล็อกอินไม่สำเร็จ ($detail)", duration = SnackbarDuration.Long)
+        }
     }
 
     var confirmDelete by remember { mutableStateOf(false) }
