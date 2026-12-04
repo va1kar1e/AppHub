@@ -1,6 +1,7 @@
 package com.siwanonts.apphub.data
 
-enum class LinkType { STORE, TESTING }
+/** STORE = Play Store, TESTING = Closed Testing (opt-in), GITHUB = แอปที่ไม่ได้อยู่บน Play: เก็บ URL ของ repo ใน [AppEntry.customUrl] */
+enum class LinkType { STORE, TESTING, GITHUB }
 
 data class AppEntry(
     val packageName: String,

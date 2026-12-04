@@ -88,8 +88,14 @@ private fun HubScreen(repo: AppRepository, sharedText: String?, onSharedHandled:
     // เปิด dialog เพิ่มแอปจากลิงก์ที่แชร์เข้ามา
     LaunchedEffect(sharedText) {
         sharedText?.let { t ->
-            LinkBuilder.parseShared(t)?.let { (pkg, type) -> editing = AppEntry(pkg, "", linkType = type) }
-                ?: snack.showSnackbar("ไม่พบ package name ในลิงก์ที่แชร์")
+            val github = LinkBuilder.normalizeGithub(t)
+            val play = LinkBuilder.parseShared(t)
+            when {
+                play != null -> editing = AppEntry(play.first, "", linkType = play.second)
+                // ลิงก์ GitHub ไม่มี package name: เปิดฟอร์มให้กรอกเอง (ชื่อเริ่มต้นเป็นชื่อ repo)
+                github != null -> editing = AppEntry("", github.substringAfterLast('/'), linkType = LinkType.GITHUB, customUrl = github)
+                else -> snack.showSnackbar("ไม่พบ package name หรือลิงก์ GitHub ในข้อความที่แชร์")
+            }
             onSharedHandled()
         }
     }
@@ -168,7 +174,7 @@ private fun HubScreen(repo: AppRepository, sharedText: String?, onSharedHandled:
     ) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 16.dp)) {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true, placeholder = { Text("ค้นหา") })
-            if (shown.isEmpty()) Text(if (apps.isEmpty()) "ยังไม่มีแอป กด + หรือแชร์ลิงก์จาก Play Store มาที่นี่" else "ไม่พบ", Modifier.padding(24.dp))
+            if (shown.isEmpty()) Text(if (apps.isEmpty()) "ยังไม่มีแอป กด + หรือแชร์ลิงก์จาก Play Store / GitHub มาที่นี่" else "ไม่พบ", Modifier.padding(24.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(shown, key = { it.packageName }) { e ->
                     val installed = isInstalled(ctx, e.packageName)
@@ -179,7 +185,8 @@ private fun HubScreen(repo: AppRepository, sharedText: String?, onSharedHandled:
                                 Text(e.packageName, style = MaterialTheme.typography.bodySmall)
                                 if (e.note.isNotBlank()) Text(e.note, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    (if (e.linkType == LinkType.TESTING) "Closed Testing · " else "Play Store · ") + if (installed) "ติดตั้งแล้ว" else "ยังไม่ติดตั้ง",
+                                    (when (e.linkType) { LinkType.TESTING -> "Closed Testing · "; LinkType.GITHUB -> "GitHub · "; LinkType.STORE -> "Play Store · " }) +
+                                        if (installed) "ติดตั้งแล้ว" else "ยังไม่ติดตั้ง",
                                     color = if (installed) Green else Red, style = MaterialTheme.typography.labelMedium,
                                 )
                             }
@@ -211,6 +218,7 @@ private fun HubScreen(repo: AppRepository, sharedText: String?, onSharedHandled:
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditDialog(init: AppEntry, isNew: Boolean, onDismiss: () -> Unit, onSave: (AppEntry) -> Unit, onDelete: () -> Unit) {
     var pkg by remember { mutableStateOf(init.packageName) }
@@ -218,25 +226,35 @@ private fun EditDialog(init: AppEntry, isNew: Boolean, onDismiss: () -> Unit, on
     var note by remember { mutableStateOf(init.note) }
     var type by remember { mutableStateOf(init.linkType) }
     var url by remember { mutableStateOf(init.customUrl) }
-    val valid = LinkBuilder.isValidPackage(pkg.trim())
+    val githubUrl = LinkBuilder.normalizeGithub(url)
+    val urlOk = type != LinkType.GITHUB || githubUrl != null          // GitHub ต้องเป็น URL ของ repo
+    val pkgOk = LinkBuilder.isValidPackage(pkg.trim())
+    val valid = pkgOk && urlOk
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (isNew) "เพิ่มแอป" else "แก้ไขแอป") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(pkg, { pkg = it }, label = { Text("Package name") }, enabled = isNew, singleLine = true, isError = pkg.isNotBlank() && !valid)
+                OutlinedTextField(pkg, { pkg = it }, label = { Text("Package name") }, enabled = isNew, singleLine = true, isError = pkg.isNotBlank() && !pkgOk)
                 OutlinedTextField(name, { name = it }, label = { Text("ชื่อ") }, singleLine = true)
                 OutlinedTextField(note, { note = it }, label = { Text("โน้ต") })
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // ชิปขึ้นบรรทัดใหม่ได้เมื่อ dialog แคบ (ไม่ให้ข้อความถูกบีบเป็นแนวตั้ง)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilterChip(type == LinkType.STORE, { type = LinkType.STORE }, { Text("Play Store") })
-                    Spacer(Modifier.width(8.dp))
                     FilterChip(type == LinkType.TESTING, { type = LinkType.TESTING }, { Text("Closed Testing") })
+                    FilterChip(type == LinkType.GITHUB, { type = LinkType.GITHUB }, { Text("GitHub") })
                 }
-                OutlinedTextField(url, { url = it }, label = { Text("ลิงก์กำหนดเอง (ไม่บังคับ)") }, singleLine = true)
+                if (type == LinkType.GITHUB) {
+                    OutlinedTextField(url, { url = it }, label = { Text("GitHub repo URL") }, singleLine = true,
+                        placeholder = { Text("https://github.com/owner/repo") }, isError = url.isNotBlank() && githubUrl == null,
+                        supportingText = { Text("กดที่รายการแล้วเปิดหน้า Release ล่าสุดเพื่อโหลดไฟล์ .apk") })
+                } else {
+                    OutlinedTextField(url, { url = it }, label = { Text("ลิงก์กำหนดเอง (ไม่บังคับ)") }, singleLine = true)
+                }
             }
         },
         confirmButton = { TextButton(enabled = valid, onClick = {
-            onSave(AppEntry(pkg.trim(), name.trim().ifBlank { pkg.trim() }, note.trim(), type, url.trim()))
+            onSave(AppEntry(pkg.trim(), name.trim().ifBlank { pkg.trim() }, note.trim(), type, if (type == LinkType.GITHUB) githubUrl!! else url.trim()))
         }) { Text("บันทึก") } },
         dismissButton = { Row {
             if (!isNew) TextButton(onClick = onDelete) { Text("ลบ", color = Red) }
